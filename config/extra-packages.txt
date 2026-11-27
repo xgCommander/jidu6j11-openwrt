@@ -74,3 +74,5 @@ ip-full
 zram-swap
 tcpdump-mini
 usteer
+# --- Remote access (FEAT-2, human choice 2026-11-25: Tailscale instead of WireGuard userland) ---
+tailscale                   # Tailscale client (tailscaled + tailscale CLI); needs kmod-tun and ca-bundle (listed above)
