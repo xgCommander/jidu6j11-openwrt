@@ -1,0 +1,45 @@
+From 8791f6ef9779e768e2e7f22dac9d69cfa27adac9 Mon Sep 17 00:00:00 2001
+From: xgCommander <xgCommander@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 23:57:47 +0530
+Subject: [PATCH] kernel: load qualcommbe ethernet modules early
+
+The qualcommbe Ethernet driver (qcom-ppe) and its PCS driver
+(pcs-qcom-ipq9574) are loaded from /etc/modules.d by /etc/init.d/boot,
+after preinit. In failsafe mode boot never gets that far, so failsafe
+has no network interface at all and 192.168.1.1 never answers.
+
+Load both as boot modules so they end up in /etc/modules-boot.d and
+are available in preinit, like other on-board Ethernet drivers.
+Their dependencies (libphy, phylink, mdio-bus) are already boot
+modules or built in.
+
+Fixes: https://github.com/openwrt/openwrt/issues/27147
+---
+ package/kernel/linux/modules/netdevices.mk | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/package/kernel/linux/modules/netdevices.mk b/package/kernel/linux/modules/netdevices.mk
+index 0e6d77f..53c9236 100644
+--- a/package/kernel/linux/modules/netdevices.mk
++++ b/package/kernel/linux/modules/netdevices.mk
+@@ -2171,7 +2171,7 @@ define KernelPackage/qcom-ppe
+   TITLE:=Qualcomm PPE ethernet controller
+   KCONFIG:= CONFIG_QCOM_PPE
+   FILES:=$(LINUX_DIR)/drivers/net/ethernet/qualcomm/ppe/qcom-ppe.ko
+-  AUTOLOAD:=$(call AutoProbe,qcom-ppe)
++  AUTOLOAD:=$(call AutoProbe,qcom-ppe,1)
+ endef
+ 
+ define KernelPackage/qcom-ppe/description
+@@ -2227,7 +2227,7 @@ define KernelPackage/pcs-qcom-ipq9574
+   DEPENDS:=@TARGET_qualcommbe +kmod-phylink
+   KCONFIG:=CONFIG_PCS_QCOM_IPQ9574
+   FILES:=$(LINUX_DIR)/drivers/net/pcs/pcs-qcom-ipq9574.ko
+-  AUTOLOAD:=$(call AutoProbe,pcs-qcom-ipq9574)
++  AUTOLOAD:=$(call AutoProbe,pcs-qcom-ipq9574,1)
+ endef
+ 
+ $(eval $(call KernelPackage,pcs-qcom-ipq9574))
+-- 
+2.54.0 (Apple Git-157)
+
