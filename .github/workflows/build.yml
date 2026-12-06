@@ -223,7 +223,7 @@ jobs:
         bash scripts/gen-release-notes.sh out > release-notes.md
         (cd out && sha256sum * > sha256sums)
 
-        tag="snapshot-$(date -u +%Y%m%d)"
+        tag="test-T19-$(date -u +%Y%m%d)"
         gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
         gh release create "$tag" out/* \
           --title "Snapshot $(date -u +%Y-%m-%d)" \
