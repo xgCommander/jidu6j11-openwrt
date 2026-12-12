@@ -2,6 +2,10 @@
 CONFIG_TARGET_qualcommbe=y
 CONFIG_TARGET_qualcommbe_ipq95xx=y
 CONFIG_TARGET_MULTI_PROFILE=y
+# Build a separate rootfs per SKU. Without this all six images share one rootfs, and since
+# the per-SKU ipq-wifi board-data packages conflict with each other, only the jidu6111 one
+# gets in: every SKU's image ships the 6111 board-data package (found 2026-12-12).
+CONFIG_TARGET_PER_DEVICE_ROOTFS=y
 
 # All six SKUs. Profile names must match "define Device/<name>" in
 # target/linux/qualcommbe/image/ipq95xx.mk - adjust if yours differ.
