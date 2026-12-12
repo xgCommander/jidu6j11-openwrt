@@ -76,3 +76,5 @@ tcpdump-mini
 usteer
 # --- Remote access (FEAT-2, human choice 2026-11-25: Tailscale instead of WireGuard userland) ---
 tailscale                   # Tailscale client (tailscaled + tailscale CLI); needs kmod-tun and ca-bundle (listed above)
+# --- Debugging (STAB-1, human choice 2026-12-12) ---
+kmod-netconsole             # sends kernel messages (incl. panics) over UDP; idle until given a netconsole= target in /etc/modules.d
