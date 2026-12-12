@@ -1,0 +1,37 @@
+From 008f359e199e0ac1187b17809b937626a2f22a96 Mon Sep 17 00:00:00 2001
+From: xgCommander <xgCommander@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:33:05 +0530
+Subject: [PATCH] usteer: build with libpcap 1.11.1
+
+libpcap 1.11.1 (openwrt/openwrt 16931102fd, 2026-12-10) declares
+pcap_compile(), pcap_setfilter() and pcap_loop() warn_unused_result.
+usteer's monitor.c ignores those return values and is built with
+-Werror, so the package no longer compiles:
+
+  monitor.c:193:9: error: ignoring return value of 'pcap_compile'
+  declared with attribute 'warn_unused_result' [-Werror=unused-result]
+
+Keep the warning but stop it from failing the build. Carried by the
+JIDU build repo only; drop when usteer or its package is fixed upstream.
+---
+ net/usteer/Makefile | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/net/usteer/Makefile b/net/usteer/Makefile
+index 51cb938..d5fb8f0 100644
+--- a/net/usteer/Makefile
++++ b/net/usteer/Makefile
+@@ -19,6 +19,10 @@ PKG_BUILD_DEPENDS:=libpcap
+ include $(INCLUDE_DIR)/package.mk
+ include $(INCLUDE_DIR)/cmake.mk
+ 
++# libpcap 1.11.1 (openwrt main, 2026-12-10) marks pcap_compile/pcap_setfilter/
++# pcap_loop warn_unused_result; usteer builds with -Werror and ignores them.
++TARGET_CFLAGS += -Wno-error=unused-result
++
+ define Package/usteer
+   SECTION:=net
+   CATEGORY:=Network
+-- 
+2.54.0 (Apple Git-157)
+
