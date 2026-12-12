@@ -1,0 +1,4 @@
+#!/bin/sh
+uci -q set network.iface_464xlat.auto='0'
+uci -q commit network
+exit 0
