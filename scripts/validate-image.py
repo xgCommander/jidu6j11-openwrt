@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""validate-image.py <sysupgrade.bin> <sku> [--json]
+"""validate-image.py <sysupgrade.bin> <sku> [--json] [--unsquashfs PATH]
 
 Checks that a JioRouter AX6000 sysupgrade image really is the image for <sku>
 (6111|6411|6611|6711|6811|6911) before anyone flashes it. Standard library only.
@@ -14,8 +14,14 @@ Checks (all must pass, exit 0; any failure exits 1; usage/IO errors exit 2):
   4. FEAT-14: the wcss@4ab00000 reserved-memory node and the q6wcss remoteproc are enabled,
      otherwise the integrated 2.4 GHz radio cannot start
   5. root is squashfs; sizes are plausible for the 'ubi' partition (225 MiB)
+  6. with --unsquashfs PATH only (CI passes OpenWrt's host unsquashfs4): the rootfs installs
+     exactly one board-data package, ipq-wifi-jiorouter_ax6000-jidu<sku>; the 2.4 GHz
+     board-2.bin has a "bus=ahb,...,variant=JIDU<sku>" entry; and if that package ships a
+     5 GHz board-2.bin, the installed one has a "bus=pci,...,variant=JIDU<sku>" entry.
+     Only lib/apk/packages and lib/firmware/ath11k are extracted, into a temporary
+     directory that is removed afterwards; nothing from the image is executed.
 """
-import json, os, re, struct, sys, tarfile
+import json, os, re, struct, subprocess, sys, tarfile, tempfile
 
 SKUS = ("6111", "6411", "6611", "6711", "6811", "6911")
 UBI_BYTES = 0x0E100000
@@ -132,7 +138,74 @@ def fit_dtb(kernel):
     return data, want
 
 
-def check_image(path, sku):
+def board_names(buf):
+    """Board names in an ath11k board-2.bin (magic, then IEs; IE 0 = board, sub-IE 0 = name)."""
+    magic = b"QCA-ATH11K-BOARD\0"
+    if not buf.startswith(magic):
+        raise ValueError("not an ath11k board-2.bin")
+    names, off = [], (len(magic) + 3) & ~3
+    while off + 8 <= len(buf):
+        ie_id, ie_len = struct.unpack_from("<II", buf, off)
+        off += 8
+        if off + ie_len > len(buf):
+            raise ValueError("truncated IE at %d" % off)
+        if ie_id == 0:
+            sub, end = off, off + ie_len
+            while sub + 8 <= end:
+                sid, slen = struct.unpack_from("<II", buf, sub)
+                sub += 8
+                if sid == 0:
+                    names.append(buf[sub:sub + slen].decode("ascii", "replace"))
+                sub += (slen + 3) & ~3
+        off += (ie_len + 3) & ~3
+    return names
+
+
+def _check_rootfs(root, sku, unsquashfs, chk):
+    pkg = "ipq-wifi-jiorouter_ax6000-jidu" + sku
+    with tempfile.TemporaryDirectory() as td:
+        img, out = os.path.join(td, "root.sqfs"), os.path.join(td, "r")
+        with open(img, "wb") as f:
+            f.write(root)
+        p = subprocess.run([unsquashfs, "-no-xattrs", "-d", out, img, "lib/apk/packages", "lib/firmware/ath11k"],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        chk("rootfs extract (unsquashfs)", p.returncode == 0,
+            "exit %d" % p.returncode if p.returncode else "lib/apk/packages, lib/firmware/ath11k")
+        if p.returncode:
+            return
+        pkdir = os.path.join(out, "lib", "apk", "packages")
+        lists = sorted(n[:-5] for n in (os.listdir(pkdir) if os.path.isdir(pkdir) else [])
+                       if n.startswith("ipq-wifi-") and n.endswith(".list"))
+        chk("board-data package", lists == [pkg], "found %s, want %s" % (lists, [pkg]))
+        try:
+            with open(os.path.join(pkdir, pkg + ".list")) as f:
+                shipped = f.read()
+        except OSError:
+            shipped = ""
+        for chip, bus, label in (("IPQ9574", "ahb", "2.4 GHz"), ("QCN9074", "pci", "5 GHz")):
+            fn = os.path.join(out, "lib", "firmware", "ath11k", chip, "hw1.0", "board-2.bin")
+            want_suffix = ",variant=JIDU" + sku
+            required = chip == "IPQ9574" or ("/ath11k/%s/hw1.0/board-2.bin" % chip) in shipped
+            if os.path.islink(fn) or not os.path.isfile(fn):
+                chk("board data %s %s" % (label, chip), not required,
+                    "board-2.bin is %s" % ("a symlink" if os.path.islink(fn) else "missing"))
+                continue
+            try:
+                with open(fn, "rb") as f:
+                    names = board_names(f.read())
+            except (OSError, ValueError, struct.error) as e:
+                chk("board data %s %s" % (label, chip), False, str(e))
+                continue
+            hit = [n for n in names if n.startswith("bus=%s," % bus) and n.endswith(want_suffix)]
+            if required:
+                chk("board data %s %s" % (label, chip), bool(hit),
+                    "%d entries; JIDU%s entry: %s" % (len(names), sku, hit or "MISSING"))
+            else:
+                chk("board data %s %s" % (label, chip), True,
+                    "%d entries; no JIDU%s data shipped, driver uses the generic entry" % (len(names), sku))
+
+
+def check_image(path, sku, unsquashfs=None):
     res, ok = [], True
 
     def chk(name, passed, detail=""):
@@ -151,7 +224,13 @@ def check_image(path, sku):
         chk("tar container", False, str(e))
         return ok, res
     try:
-        return _check_members(tf, path, sku, board, compat, model, variant, res, chk, lambda: ok)
+        r = _check_members(tf, path, sku, board, compat, model, variant, res, chk, lambda: ok)
+        if unsquashfs and r[0]:
+            tf2 = tarfile.open(path, "r:")
+            root = tf2.extractfile(tf2.getmember("sysupgrade-" + board + "/root")).read()
+            _check_rootfs(root, sku, unsquashfs, chk)
+            return ok, res
+        return r
     except (tarfile.TarError, EOFError, OSError, struct.error, ValueError, KeyError) as e:
         chk("image readable", False, "%s: %s" % (type(e).__name__, e))
         return False, res
@@ -217,6 +296,15 @@ def _check_members(tf, path, sku, board, compat, model, variant, res, chk, get_o
 
 
 def main(argv):
+    argv = list(argv)
+    unsquashfs = None
+    if "--unsquashfs" in argv:
+        i = argv.index("--unsquashfs")
+        if i + 1 >= len(argv):
+            print(__doc__)
+            return 2
+        unsquashfs = argv[i + 1]
+        del argv[i:i + 2]
     args = [a for a in argv[1:] if a != "--json"]
     if len(args) != 2 or args[1] not in SKUS:
         print(__doc__)
@@ -224,7 +312,7 @@ def main(argv):
     if not os.path.isfile(args[0]):
         print("cannot read image: %s" % args[0], file=sys.stderr)
         return 2
-    ok, res = check_image(args[0], args[1])
+    ok, res = check_image(args[0], args[1], unsquashfs)
     if "--json" in argv:
         print(json.dumps({"image": args[0], "sku": args[1], "ok": ok, "checks": res}, indent=1))
     else:

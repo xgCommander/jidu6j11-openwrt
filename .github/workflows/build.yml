@@ -112,9 +112,12 @@ jobs:
     - name: Validate images (INF-4)
       run: |
         # Fails the build, and so the release, if any SKU's sysupgrade image is missing or is not
-        # the image for that SKU (board, DTB model/compatible, calibration variant, FEAT-14 q6_region).
+        # the image for that SKU (board, DTB model/compatible, calibration variant, FEAT-14 q6_region,
+        # and inside the rootfs: that SKU's ipq-wifi board-data package and board-2.bin entries).
         set -o pipefail
         d=openwrt/bin/targets/$TARGET/$SUBTARGET
+        uns=$PWD/openwrt/staging_dir/host/bin/unsquashfs4
+        [ -x "$uns" ] || { echo "::error::$uns missing"; exit 1; }
         mkdir -p validate
         : > validate/validate-image.txt
         fail=0
@@ -122,9 +125,9 @@ jobs:
           img=$(find "$d" -maxdepth 1 -name "*-jidu${sku}-squashfs-sysupgrade.bin" | head -n1)
           echo "== jidu$sku: ${img:-MISSING}" | tee -a validate/validate-image.txt
           if [ -z "$img" ]; then fail=1; continue; fi
-          python3 -I scripts/validate-image.py "$img" "$sku" 2>&1 | tee -a validate/validate-image.txt \
+          python3 -I scripts/validate-image.py "$img" "$sku" --unsquashfs "$uns" 2>&1 | tee -a validate/validate-image.txt \
             || fail=1
-          python3 -I scripts/validate-image.py "$img" "$sku" --json \
+          python3 -I scripts/validate-image.py "$img" "$sku" --unsquashfs "$uns" --json \
             > "validate/validate-image-jidu$sku.json" || true
         done
         if [ "$fail" -ne 0 ]; then
