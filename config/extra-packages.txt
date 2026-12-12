@@ -9,6 +9,7 @@ blkid
 fdisk
 dosfstools
 usbutils
+kmod-fs-ksmbd
 
 # --- Filesystems and charset support for USB drives ---
 kmod-fs-ext4
@@ -38,6 +39,11 @@ kmod-ipt-ipset
 kmod-ipt-core
 kmod-ipt-conntrack-extra
 kmod-ipt-ipopt
+miniupnpd-nftables
+
+# --- Mesh routing (batman-adv) ---
+kmod-batman-adv
+batctl-full
 
 # --- IPv4/IPv6 transition (464XLAT) ---
 464xlat
@@ -76,3 +82,4 @@ tcpdump-mini
 usteer
 # --- Remote access (FEAT-2, human choice 2026-11-25: Tailscale instead of WireGuard userland) ---
 tailscale                   # Tailscale client (tailscaled + tailscale CLI); needs kmod-tun and ca-bundle (listed above)
+luci-app-upnp
